@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Urban Disaster Risk Command Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; display: flex; height: 100vh; background: #111827; color: #f3f4f6; }
+    #sidebar { width: 380px; padding: 20px; overflow-y: auto; background: #1f2937; border-right: 1px solid #374151; }
+    #map { flex: 1; height: 100vh; }
+    h2 { font-size: 1rem; color: #9ca3af; margin-top: 15px; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .alert-card { background: #991b1b; color: #fef2f2; padding: 10px; border-radius: 6px; margin-bottom: 8px; font-weight: bold; font-size: 0.85rem; }
+    .zone-card, .shelter-card, .route-card { background: #374151; padding: 10px; border-radius: 6px; margin-bottom: 8px; font-size: 0.85rem; line-height: 1.4; }
+    .high-risk { color: #f87171; font-weight: bold; }
+    .low-risk { color: #4ade80; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <div id="sidebar">
+    <h1 style="font-size: 1.2rem; margin-bottom: 15px; color: #f3f4f6;">Disaster Risk Command Dashboard</h1>
+
+    <h2>System Alerts</h2>
+    <div id="alerts"></div>
+
+    <h2>Urban Risk Zones (4 Parameters)</h2>
+    <div id="zones"></div>
+
+    <h2>Shelters & Emergency Facilities</h2>
+    <div id="shelters"></div>
+
+    <h2>Recommended Evacuation Route</h2>
+    <div id="route" class="route-card"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <script>
+    const map = L.map('map').setView([13.0500, 80.2400], 12);
+
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 18,
+      attribution: 'Tiles © Esri'
+    }).addTo(map);
+
+    async function loadData() {
+      try {
+        const response = await fetch('http://127.0.0.1:8000/api/dashboard');
+        const data = await response.json();
+
+        // 1. Render Alerts
+        const alertsDiv = document.getElementById('alerts');
+        alertsDiv.innerHTML = '';
+        data.alerts.forEach(alertText => {
+          const div = document.createElement('div');
+          div.className = 'alert-card';
+          div.innerText = alertText;
+          alertsDiv.appendChild(div);
+        });
+
+        // 2. Render Risk Zones with all 4 parameters
+        const zonesDiv = document.getElementById('zones');
+        zonesDiv.innerHTML = '';
+        data.zones.forEach(zone => {
+          const isHigh = zone.risk === 'HIGH';
+          
+          const div = document.createElement('div');
+          div.className = 'zone-card';
+          div.innerHTML = `
+            <strong>${zone.name} (${zone.id})</strong> - <span class="${isHigh ? 'high-risk' : 'low-risk'}">${zone.risk} RISK</span><br>
+            • Rainfall: ${zone.rainfall_mm} mm<br>
+            • Water Level: ${zone.water_level_m} m<br>
+            • Elevation: ${zone.elevation_m} m<br>
+            • Population: ${zone.population_density} /sq.km
+          `;
+          zonesDiv.appendChild(div);
+
+          L.circle([zone.lat, zone.lng], {
+            color: isHigh ? '#ef4444' : '#22c55e',
+            fillColor: isHigh ? '#ef4444' : '#22c55e',
+            fillOpacity: 0.35,
+            radius: isHigh ? 1200 : 800
+          }).bindPopup(`<b>${zone.name}</b><br>Risk: ${zone.risk}<br>Rainfall: ${zone.rainfall_mm}mm<br>Water Level: ${zone.water_level_m}m<br>Elevation: ${zone.elevation_m}m<br>Population: ${zone.population_density}`).addTo(map);
+        });
+
+        // 3. Render Shelters with Distance (km)
+        const sheltersDiv = document.getElementById('shelters');
+        sheltersDiv.innerHTML = '';
+        data.shelters.forEach(shelter => {
+          const div = document.createElement('div');
+          div.className = 'shelter-card';
+          div.innerHTML = `
+            <strong>${shelter.name}</strong> (${shelter.type})<br>
+            • Capacity: ${shelter.max_capacity}<br>
+            • Available: ${shelter.available_capacity}<br>
+            • <strong>Distance: ${shelter.distance_km} km</strong>
+          `;
+          sheltersDiv.appendChild(div);
+
+          L.marker([shelter.lat, shelter.lng])
+            .bindPopup(`<b>${shelter.name}</b><br>Type: ${shelter.type}<br>Available: ${shelter.available_capacity}<br>Distance: ${shelter.distance_km} km`)
+            .addTo(map);
+        });
+
+        // 4. Render Roads & Evacuation Route
+        if (data.route) {
+          const routeDiv = document.getElementById('route');
+          if (routeDiv) {
+            let html = '';
+            for (const [key, value] of Object.entries(data.route)) {
+              if (key.includes('coords') || key === 'coordinates') continue;
+              const formattedKey = key.replace(/_/g, ' ').toUpperCase();
+              const formattedValue = Array.isArray(value) ? value.join(', ') : value;
+              html += `<p style="margin-bottom: 4px;"><strong>${formattedKey}:</strong> ${formattedValue}</p>`;
+            }
+            routeDiv.innerHTML = html;
+          }
+
+          // A. Safe Roads (Thick Green Lines for R1, R2, R4, R5)
+          if (data.route.safe_road_coords) {
+            data.route.safe_road_coords.forEach(coords => {
+              L.polyline(coords, {
+                color: '#22c55e',
+                weight: 7,
+                opacity: 0.85
+              }).bindPopup('<b>Safe Road</b>').addTo(map);
+            });
+          }
+
+          // B. Blocked Roads (Red Dashed Line for R3)
+          if (data.route.blocked_road_coords) {
+            data.route.blocked_road_coords.forEach(coords => {
+              L.polyline(coords, {
+                color: '#ef4444',
+                weight: 6,
+                opacity: 0.9,
+                dashArray: '5, 10'
+              }).bindPopup('<b>BLOCKED ROAD</b>').addTo(map);
+            });
+          }
+
+          // C. Recommended Route (Dashed Blue Line on top)
+          if (data.route.coordinates && data.route.coordinates.length > 0) {
+            L.polyline(data.route.coordinates, {
+              color: '#3b82f6',
+              weight: 3,
+              dashArray: '6, 6',
+              opacity: 1.0
+            }).bindPopup('<b>Recommended Evacuation Route</b>').addTo(map);
+          }
+        }
+
+      } catch (error) {
+        console.error("Error loading dashboard data:", error);
+      }
+    }
+
+    loadData();
+  </script>
+</body>
+</html>

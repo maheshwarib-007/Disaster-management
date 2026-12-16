@@ -1,0 +1,4 @@
+zone_id,zone_name,lat,lng,rainfall_mm,water_level_m,elevation_m,population_density
+Z1,Zone A,13.0827,80.2707,150,2.2,4,12000
+Z2,Zone B,13.0500,80.2100,30,0.3,18,3500
+Z3,Zone C,13.0100,80.2200,175,2.8,2,15000

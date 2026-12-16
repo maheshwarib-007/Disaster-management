@@ -1,0 +1,8 @@
+road_id,start_node,end_node,distance_km,status
+R1,Z1,N1,1.0,open
+R2,N1,S1,1.4,open
+R3,Z1,Z2,2.0,closed
+R4,Z2,S1,1.8,open
+R5,Z3,S2,2.5,open
+R6,N1,S2,2.1,open
+R7,N1,E1,3.2,open
